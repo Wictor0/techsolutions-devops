@@ -1,0 +1,136 @@
+name: CD
+
+# Continuous Delivery: só roda sob solicitação (workflow_dispatch). Duas ações:
+#  - publicar-hml: testes, build, smoke test, publicação no Docker Hub (amd64+arm64) e deploy em HML
+#  - promover-prod: leva a PROD o MESMO digest aceito em HML, sem reconstruir a imagem
+# Pré-requisitos: runner self-hosted com label cd-lab na VM; variável DOCKERHUB_USERNAME e
+# secret DOCKERHUB_TOKEN configurados no repositório (Settings > Secrets and variables > Actions).
+on:
+  workflow_dispatch:
+    inputs:
+      acao:
+        description: "publicar-hml ou promover-prod"
+        type: choice
+        options: [publicar-hml, promover-prod]
+        default: publicar-hml
+      referencia:
+        description: "Só para promover-prod: imagem@sha256:... aprovada em HML (vazio = a aceita em HML)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# Um deploy por vez: nunca dois jobs mexendo no mesmo ambiente
+concurrency:
+  group: cd-techsolutions
+  cancel-in-progress: false
+
+env:
+  IMAGEM: docker.io/${{ vars.DOCKERHUB_USERNAME }}/techsolutions
+
+jobs:
+  publicar:
+    name: Testes, build, smoke test e publicação
+    if: inputs.acao == 'publicar-hml'
+    runs-on: ubuntu-latest
+    outputs:
+      referencia: ${{ steps.digest.outputs.referencia }}
+      versao: ${{ steps.meta.outputs.versao }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versão e tag (VERSION + commit curto, tag nunca reutilizada)
+        id: meta
+        run: |
+          VERSAO="$(tr -d '[:space:]' < VERSION)"
+          echo "versao=$VERSAO" >> "$GITHUB_OUTPUT"
+          echo "tag=$VERSAO-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Testes
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Build local e smoke test
+        run: |
+          docker build --build-arg VERSAO="${{ steps.meta.outputs.versao }}" \
+            --build-arg REVISAO="$GITHUB_SHA" -t techsolutions:cd .
+          bash scripts/testar_imagem.sh techsolutions:cd "${{ steps.meta.outputs.versao }}"
+
+      - name: Login no Docker Hub (token guardado como secret)
+        uses: docker/login-action@v3
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Recusa tag já existente
+        run: |
+          if docker buildx imagetools inspect "$IMAGEM:${{ steps.meta.outputs.tag }}" >/dev/null 2>&1; then
+            echo "A tag ${{ steps.meta.outputs.tag }} já existe; não reutilize tags"; exit 1
+          fi
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build multi-arquitetura e push
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGEM }}:${{ steps.meta.outputs.tag }}
+          build-args: |
+            VERSAO=${{ steps.meta.outputs.versao }}
+            REVISAO=${{ github.sha }}
+
+      - name: Digest publicado
+        id: digest
+        run: |
+          REF="$IMAGEM@${{ steps.push.outputs.digest }}"
+          echo "referencia=$REF" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Imagem publicada"
+            echo "| commit | tag | referência por digest |"
+            echo "|---|---|---|"
+            echo "| \`$GITHUB_SHA\` | \`${{ steps.meta.outputs.tag }}\` | \`$REF\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  implantar-hml:
+    name: Deploy em HML (runner da VM)
+    needs: publicar
+    runs-on: [self-hosted, cd-lab]
+    environment: hml
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy por digest com validação e rollback automático
+        env:
+          REF: ${{ needs.publicar.outputs.referencia }}
+          VERSAO: ${{ needs.publicar.outputs.versao }}
+        run: bash scripts/deploy.sh hml "$REF" "$VERSAO"
+      - name: Estado de HML e PROD
+        if: always()
+        run: bash scripts/status.sh
+
+  promover-prod:
+    name: Promoção para PROD (mesmo digest, sem build)
+    if: inputs.acao == 'promover-prod'
+    runs-on: [self-hosted, cd-lab]
+    environment: prod
+    steps:
+      - uses: actions/checkout@v4
+      - name: Digest aprovado em HML
+        env:
+          REF_INFORMADA: ${{ inputs.referencia }}
+        run: |
+          ESTADO="${TECHSOLUTIONS_ESTADO:-$HOME/.techsolutions}/hml.env"
+          REF_HML="$(sed -n 's/^ACEITO_REF=//p' "$ESTADO")"
+          VERSAO="$(sed -n 's/^ACEITO_VERSAO=//p' "$ESTADO")"
+          REF="${REF_INFORMADA:-$REF_HML}"
+          echo "HML aceitou: $REF_HML ($VERSAO)"
+          echo "Promovendo: $REF"
+          echo "REF=$REF" >> "$GITHUB_ENV"
+          echo "VERSAO=$VERSAO" >> "$GITHUB_ENV"
+      - name: Deploy em PROD (deploy.sh recusa digest diferente do aceito em HML)
+        run: bash scripts/deploy.sh prod "$REF" "$VERSAO"
+      - name: Estado de HML e PROD
+        if: always()
+        run: bash scripts/status.sh
