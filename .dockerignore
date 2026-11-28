@@ -1,6 +1,15 @@
+# A imagem só precisa de app/ (ver Dockerfile); o resto fica fora do contexto de build
 .git
+.github
 .gitignore
 .env
+.env.example
+secrets/
+backups/
+*.sql
+docs/
+tests/
+scripts/
+monitor/
 README.md
-compose.yaml
-docs
+compose*.yaml

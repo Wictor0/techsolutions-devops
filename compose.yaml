@@ -1,41 +1,52 @@
+# Ambiente DEV: docker compose -p techsolutions-dev up -d --build
 services:
-  # Aplicação web: imagem construída a partir do Dockerfile do projeto
+  # Aplicação web construída a partir do Dockerfile do projeto
   app:
-    build: .
-    image: techsolutions-app:1.0
+    build:
+      context: .
+      args:
+        VERSAO: ${APP_VERSAO:-dev}
+    image: techsolutions-app:dev
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
     restart: unless-stopped
 
-  # Banco de dados: imagem pronta do Docker Hub, com banco e usuário criados na 1a execução
+  # Banco MySQL: só é alcançado pela rede interna "dados" (sem porta publicada)
   mysql:
-    image: mysql:8
+    image: mysql:8.4
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123}
-      MYSQL_DATABASE: empresa
-      MYSQL_USER: aluno
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-aluno123}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-empresa}
+      MYSQL_USER: ${MYSQL_USER:-aluno}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?defina MYSQL_ROOT_PASSWORD no .env}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?defina MYSQL_PASSWORD no .env}
     volumes:
       - db_data:/var/lib/mysql
+    networks:
+      - dados
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
       interval: 10s
       timeout: 5s
       retries: 12
       start_period: 30s
     restart: unless-stopped
 
-  # Administração do banco: encontra o MySQL pelo nome do serviço (mysql)
+  # phpMyAdmin encontra o banco pelo nome do serviço (mysql) na rede "dados"
   phpmyadmin:
-    image: phpmyadmin:latest
+    image: phpmyadmin:5.2
     ports:
-      - "8081:80"
+      - "127.0.0.1:8081:80"
     environment:
       PMA_HOST: mysql
+    networks:
+      - dados
     depends_on:
       mysql:
         condition: service_healthy
     restart: unless-stopped
 
+networks:
+  dados: {}
+
 volumes:
-  db_data:
+  db_data: {}

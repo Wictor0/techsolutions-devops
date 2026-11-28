@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    name: Testes automatizados
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testes Python (VERSION x marcador da página)
+        run: python3 -m unittest discover -s tests -v
+
+  build:
+    name: Compose, build e smoke test
+    needs: testes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Valida configuração do Compose (valores fictícios só para o CI)
+        run: |
+          cp .env.example .env
+          docker compose -p techsolutions-dev config -q
+          IMAGEM_REF=exemplo/techsolutions@sha256:0000000000000000000000000000000000000000000000000000000000000000 \
+          APP_PORTA=8090 APP_VERSAO=0.0.0 AMBIENTE=hml \
+            docker compose -p techsolutions-hml -f compose.deploy.yaml config -q
+
+      - name: Build da imagem
+        run: |
+          docker build \
+            --build-arg VERSAO="$(cat VERSION)" \
+            --build-arg REVISAO="${GITHUB_SHA}" \
+            -t "techsolutions:ci-${GITHUB_SHA::7}" .
+
+      - name: Smoke test HTTP da imagem
+        run: bash scripts/testar_imagem.sh "techsolutions:ci-${GITHUB_SHA::7}" "$(cat VERSION)"

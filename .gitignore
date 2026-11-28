@@ -1,10 +1,16 @@
-# Segredos locais (use .env.example como modelo)
+# Segredos e configuração local (use .env.example como modelo)
 .env
+secrets/
 
-# Logs e temporarios
+# Dumps do banco: podem conter dados, ficam só na VM
+backups/
+*.sql
+
+# Logs e temporários
 *.log
 *.tmp
 *.swp
+__pycache__/
 
 # Sistema operacional / editores
 .DS_Store
