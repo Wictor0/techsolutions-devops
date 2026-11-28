@@ -28,6 +28,8 @@ jobs:
       - name: Valida configuração do Compose (valores fictícios só para o CI)
         run: |
           cp .env.example .env
+          mkdir -p secrets
+          for f in mysql_root mysql_password grafana_admin; do echo "valor-ficticio-ci" > "secrets/$f.txt"; done
           docker compose -p techsolutions-dev config -q
           IMAGEM_REF=exemplo/techsolutions@sha256:0000000000000000000000000000000000000000000000000000000000000000 \
           APP_PORTA=8090 APP_VERSAO=0.0.0 AMBIENTE=hml \
