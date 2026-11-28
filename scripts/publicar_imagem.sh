@@ -35,7 +35,8 @@ docker buildx build --builder techsolutions-multiarch \
   --build-arg VERSAO="$VERSAO" --build-arg REVISAO="$COMMIT" \
   -t "$IMAGEM_AULA:$TAG" --push .
 
-DIGEST="$(docker buildx imagetools inspect "$IMAGEM_AULA:$TAG" --format '{{.Manifest.Digest}}')"
+# Digest do índice (lista de manifestos amd64+arm64) = sha256 do manifesto bruto publicado
+DIGEST="sha256:$(docker buildx imagetools inspect "$IMAGEM_AULA:$TAG" --raw | sha256sum | cut -d' ' -f1)"
 echo
 echo "PUBLICADO"
 echo "  commit:  $COMMIT"
