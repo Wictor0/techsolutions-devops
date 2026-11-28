@@ -1,173 +1,158 @@
-<div align="center">
+# TechSolutions — Prática integradora final de DevOps
 
-# 🐳 TechSolutions — Ambiente DevOps Reproduzível
+Faculdade Nova Roma · Configuração e manutenção de infraestrutura de software · Prof. Adilson da Silva
+Equipe: **Wictor Melo** (prática individual)
 
-**Aplicação web + MySQL + phpMyAdmin em containers, orquestrados com Docker Compose e versionados com Git.**
+Aplicação web estática (Nginx) entregue por um fluxo completo:
 
-![Docker](https://img.shields.io/badge/Docker-29.1-2496ED?logo=docker&logoColor=white)
-![Docker Compose](https://img.shields.io/badge/Docker%20Compose-v2-2496ED?logo=docker&logoColor=white)
-![Nginx](https://img.shields.io/badge/Nginx-alpine-009639?logo=nginx&logoColor=white)
-![MySQL](https://img.shields.io/badge/MySQL-8-4479A1?logo=mysql&logoColor=white)
-![phpMyAdmin](https://img.shields.io/badge/phpMyAdmin-latest-F89C0E?logo=phpmyadmin&logoColor=white)
-![Ubuntu](https://img.shields.io/badge/Ubuntu-24.04-E95420?logo=ubuntu&logoColor=white)
-
-</div>
-
-> **Avaliação Prática – Unidade I** · Configuração e Manutenção de Infraestrutura de Software (DevOps) · Prof. Adilson da Silva  
-> **Integrante:** Wictor Melo
-
----
-
-## 🚀 Início rápido
-
-Você só precisa de **Git**, **Docker** e **Docker Compose v2**, com as portas **8080** e **8081** livres.
-
-```bash
-git clone https://github.com/Wictor0/avaliacao-devops.git
-cd avaliacao-devops
-docker compose up -d --build
+```
+Código e Git → CI (testes, compose config, build, smoke test) → Docker Hub (imagem por digest)
+  → CD em HML (validação + rollback automático) → aprovação → PROD simulada (mesmo digest)
+  → observação (logs, métricas, sonda HTTP) e recuperação (rollback, backup do banco)
 ```
 
-Aguarde cerca de 30 a 60 segundos na primeira execução (o MySQL inicializa o banco) e acesse:
+## Arquitetura da VM
 
-| O quê | Endereço | Credenciais |
-|---|---|---|
-| 🌐 Aplicação | <http://localhost:8080> | — |
-| 🗄️ phpMyAdmin | <http://localhost:8081> | usuário `aluno` · senha `aluno123` |
-
-> [!NOTE]
-> Se estiver numa VM, troque `localhost` pelo IP da VM (veja com `hostname -I`).
-
----
-
-## 🎯 Objetivo
-
-A TechSolutions montava o ambiente da equipe manualmente, o que dificultava reproduzi-lo em outras máquinas. Este projeto padroniza tudo em **código**: o `Dockerfile` gera a imagem da aplicação e o `compose.yaml` descreve os três serviços. Qualquer pessoa recria o ambiente inteiro com um único comando, sem instalar nada além do Docker.
-
-## 🏗️ Arquitetura
-
-```text
-                    :8080         ┌──────────────┐
-            ┌───────────────────► │     app      │  Nginx + index.html (build do Dockerfile)
-            │                     └──────────────┘
- Navegador ─┤
-            │        :8081        ┌──────────────┐  host "mysql"  ┌──────────────┐
-            └───────────────────► │  phpmyadmin  │ ─────────────► │    mysql     │  banco "empresa"
-                                  └──────────────┘                └──────────────┘
-
-   (os três serviços ficam na mesma rede criada pelo Docker Compose)
-```
-
-Os três serviços ficam na **mesma rede criada pelo Compose**. Por isso o phpMyAdmin encontra o MySQL pelo **nome do serviço** (`mysql`), sem precisar de IP.
-
-## 🧩 Serviços e portas
-
-| Serviço | Origem | Porta no host | Observações |
+| Ambiente | Projeto Compose | Porta na VM (só 127.0.0.1) | Arquivo |
 |---|---|---|---|
-| `app` | `build: .` (Dockerfile, base `nginx:alpine`) | **8080** → 80 | página TechSolutions v1.0 |
-| `mysql` | `image: mysql:8` | *(não publicada)* | banco `empresa`, usuário `aluno`, volume `db_data`, *healthcheck* |
-| `phpmyadmin` | `image: phpmyadmin:latest` | **8081** → 80 | `PMA_HOST=mysql`; só inicia quando o MySQL está saudável |
+| DEV | `techsolutions-dev` | 8080 (app), 8081 (phpMyAdmin) | `compose.yaml` (app com build + MySQL + phpMyAdmin) |
+| HML | `techsolutions-hml` | 8090 (app) | `compose.deploy.yaml` (só `image:` por digest, sem build) |
+| PROD simulada | `techsolutions-prod` | 8092 (app) | `compose.deploy.yaml` |
+| Observabilidade | `techsolutions-monitor` | 9090 (Prometheus), 3000 (Grafana) | `monitor/compose.monitor.yaml` |
+| MySQL DEV | rede interna `dados` do DEV | 3306 só entre serviços | — |
 
-O `app` usa **`build`** porque é código nosso; `mysql` e `phpmyadmin` usam **`image`** porque já existem prontos no Docker Hub.
+- HML e PROD executam a aplicação estática; a persistência do MySQL é demonstrada no DEV. A página Nginx **não** consulta o banco: o phpMyAdmin valida o serviço de dados separadamente.
+- A rede `techsolutions-observabilidade` liga a sonda (Blackbox Exporter) aos apps de HML/PROD pelos nomes `techsolutions-hml` e `techsolutions-prod`.
+- Estado de deploy (último digest aceito por ambiente e histórico) fica **fora do Git**, em `~/.techsolutions/`.
 
-## 🖼️ Como fica
+```
+app/index.html        página com o marcador data-versao (precisa bater com VERSION)
+VERSION               versão da aplicação
+Dockerfile            nginx:1.31.6-alpine + labels de versão/commit + healthcheck
+compose.yaml          DEV: app, MySQL (volume + secrets) e phpMyAdmin
+compose.deploy.yaml   HML/PROD: consome imagem publicada por digest
+.env.example          variáveis NÃO secretas (o .env real é ignorado pelo Git)
+tests/                unittest: VERSION x marcador; segredos fora do Git e da imagem
+scripts/              testar_imagem, deploy (com rollback), status, publicar_imagem, criar_segredos
+.github/workflows/    ci.yml (push/pull_request) e cd.yml (workflow_dispatch + runner cd-lab)
+monitor/              Prometheus, alertas, Blackbox e Grafana provisionado
+```
 
-<p align="center">
-  <img src="docs/img/app.png" alt="Aplicação TechSolutions em localhost:8080" width="45%">
-  &nbsp;
-  <img src="docs/img/phpmyadmin.png" alt="phpMyAdmin em localhost:8081" width="45%">
-</p>
+## Versões usadas (registradas na VM de desenvolvimento)
 
-## 🔑 Credenciais (laboratório)
-
-| Item | Valor |
+| Ferramenta | Versão |
 |---|---|
-| Banco | `empresa` |
-| Usuário | `aluno` / senha `aluno123` |
-| Root do MySQL | `root123` |
+| Ubuntu | 24.04.4 LTS (VM de desenvolvimento ARM64; VM de entrega x86_64) |
+| Git / Python | 2.43.0 / 3.12.3 |
+| Docker Engine / Compose / Buildx | 29.1.3 / 2.40.3 / 0.30.1 |
+| GitHub Actions runner | 2.338.2 (self-hosted, label `cd-lab`) |
+| Imagens de terceiros | `nginx:1.31.6-alpine`, `mysql:8.4` (8.4.13), `phpmyadmin:5.2` (5.2.3), `prom/prometheus:v3.16.0`, `grafana/grafana:12.1.1`, `prom/blackbox-exporter:v0.27.0` |
 
-> [!WARNING]
-> São credenciais **somente de estudo local**. Para trocá-las, copie `.env.example` para `.env` (arquivo ignorado pelo Git) e edite os valores antes de subir o ambiente.
+Imagens da aplicação publicadas em `docker.io/wictormelo/techsolutions` para **linux/amd64 e linux/arm64** (o digest é de uma lista de manifestos, então a mesma referência funciona nas duas arquiteturas):
 
-## 🕹️ Como usar
+| Versão | Commit | Tag | Digest |
+|---|---|---|---|
+| 1.1.0 (base) | `1801211` | `1.1.0` | `sha256:8c0b89fa05809fc4537fa50855078ce01da2dc931587f061e017bf2d978c91bc` |
+| 2.0.0 (nova) | `a240586` | `2.0.0` | `sha256:13a8f7b1fe1620ce761b0afd312c8be23bc6e016f6b55774471a9362650d793e` |
+| 2.1.0 (candidata inválida, só HML) | — (contexto temporário) | `lab-falha-2.1.0` | `sha256:cf03724ed4f439497f00ffbee9b9918022a8362e0c74fbbc6e0f48452ae5f3dd` |
 
-```bash
-docker compose up -d --build     # iniciar: constrói a imagem e sobe os 3 serviços
-docker compose ps                # verificar os containers
-docker compose logs -f mysql     # acompanhar os logs de um serviço
-docker compose down              # encerrar e remover os containers (mantém os dados do banco)
-docker compose down -v           # encerrar removendo também o volume do banco
-```
-
-### Verificações úteis
+## 1. Clonar e configurar
 
 ```bash
-curl -I http://localhost:8080                                   # aplicação responde 200
-curl -I http://localhost:8081                                   # phpMyAdmin responde 200
-docker compose exec phpmyadmin getent hosts mysql               # o nome do serviço é resolvido
-docker compose exec mysql mysql -ualuno -paluno123 -e 'SHOW DATABASES;'
+git clone https://github.com/Wictor0/techsolutions-devops.git ~/infra-devops/projeto-devops
+cd ~/infra-devops/projeto-devops
+cp .env.example .env                # só MYSQL_DATABASE e MYSQL_USER
+bash scripts/criar_segredos.sh      # gera secrets/*.txt sem exibir as senhas
+git check-ignore .env secrets/mysql_root.txt backups/   # confirma que nada disso vai para o Git
 ```
 
-## ♻️ Teste de reprodutibilidade
+As senhas ficam em `secrets/` (pasta 700, fora do Git e da imagem). Para ler a senha do usuário `aluno` (phpMyAdmin): `cat secrets/mysql_password.txt; echo`. O secret local não é um cofre de produção.
+
+## 2. DEV e testes
 
 ```bash
-docker compose down -v            # interrompe e remove containers, rede e volume
-docker rmi techsolutions-app:1.0  # remove a imagem construída
-docker compose ps                 # nenhum serviço em execução
-docker compose up -d --build      # reconstrói tudo a partir do Dockerfile e do compose.yaml
+python3 -m unittest discover -s tests -v
+docker compose -p techsolutions-dev config -q
+APP_VERSAO=$(cat VERSION) docker compose -p techsolutions-dev up -d --build --wait
+docker compose -p techsolutions-dev ps
+curl -fsS http://127.0.0.1:8080/ | grep data-versao
 ```
 
-✅ Executado em **06/10/2026** na VM Ubuntu 24.04: depois de derrubar tudo, a reconstrução recriou a imagem e os três serviços, com a aplicação em `:8080`, o phpMyAdmin em `:8081` e o banco `empresa` acessível pelo usuário `aluno`, **sem nenhuma configuração manual anterior**.
+phpMyAdmin: `http://127.0.0.1:8081` (usuário `aluno`, banco `empresa`).
 
-## 📁 Estrutura do projeto
+## 3. CI
 
-```text
-avaliacao-devops/
-├── app/
-│   └── index.html        # página da aplicação
-├── docs/img/             # capturas de tela usadas neste README
-├── Dockerfile            # receita da imagem (nginx:alpine + index.html)
-├── .dockerignore         # o que não entra no contexto do build
-├── compose.yaml          # serviços app, mysql e phpmyadmin
-├── .env.example          # modelo de variáveis (copie para .env)
-├── .gitignore            # ignora .env, logs e arquivos de editor/SO
-└── README.md
-```
+`.github/workflows/ci.yml` roda em `push` para `main` e em `pull_request`: testes Python → `docker compose config -q` (DEV, deploy e monitor) → `docker build` → `scripts/testar_imagem.sh` (sobe a imagem e exige HTTP 200 + marcador da versão). O PR #1 mostra a CI vermelha (VERSION 2.0.0 x marcador 1.1.0) e verde após a correção.
 
-## 🛠️ Solução de problemas
+## 4. Publicar e implantar (registry + CD)
 
-| Sintoma | Causa provável | O que fazer |
-|---|---|---|
-| `port is already allocated` (8080/8081) | outra aplicação usa a porta | `ss -ltnp \| grep -E '8080\|8081'` e pare quem estiver usando |
-| phpMyAdmin demora a subir | o MySQL ainda está inicializando | aguarde e veja `docker compose ps` (deve ficar `healthy`) |
-| Login recusado no phpMyAdmin | senha diferente da padrão (`.env` alterado) | use os valores do seu `.env` |
-| Quero recomeçar do zero | — | `docker compose down -v` e depois `docker compose up -d --build` |
-
-## 🩺 Diagnóstico do Ubuntu (Etapa 1)
-
-Comandos executados na VM antes de iniciar a configuração:
-
-```text
-$ whoami
-ubuntu
-$ hostname
-gerenciamento-processos
-$ hostname -I | cut -d' ' -f1
-192.168.252.3
-$ grep PRETTY_NAME /etc/os-release
-PRETTY_NAME="Ubuntu 24.04.4 LTS"
-$ git --version
-git version 2.43.0
-$ docker --version
-Docker version 29.1.3, build 29.1.3-0ubuntu3~24.04.2
-$ docker compose version
-Docker Compose version 2.40.3+ds1-0ubuntu1~24.04.1
-```
-
-## 🌿 Histórico Git
-
-Repositório versionado na branch `main`, com commits pequenos e coerentes (aplicação → Dockerfile → Compose → documentação). Consulte com:
+Publicação manual (exige `docker login` antes; o token nunca vai para o Git):
 
 ```bash
-git log --oneline
+export IMAGEM_AULA=docker.io/wictormelo/techsolutions
+bash scripts/publicar_imagem.sh          # testes, build, smoke test, push amd64+arm64, imprime o digest
 ```
+
+Deploy sempre por digest (`IMAGEM@sha256:...`, nunca `latest`):
+
+```bash
+bash scripts/deploy.sh hml  "$IMAGEM_AULA@sha256:<digest>" 2.0.0
+bash scripts/deploy.sh prod "$IMAGEM_AULA@sha256:<digest>" 2.0.0   # só aceita o digest aceito em HML
+bash scripts/status.sh                                               # digest, container e marcador de HML e PROD
+```
+
+O `deploy.sh` baixa a imagem antes de mexer no ambiente, sobe sem build, valida HTTP 200 **e** o marcador e, se falhar, volta sozinho para o último digest aceito (saída 1). Códigos: 0 ok, 1 reprovado com rollback, 2 uso incorreto, 3 promoção recusada, 4 imagem inexistente, 5 falha no Compose.
+
+Pipeline (`.github/workflows/cd.yml`, Actions → CD → Run workflow):
+- `publicar-hml`: testes, build, smoke test, push (tag `VERSION-commit`, nunca reutilizada) e deploy em HML pelo runner self-hosted `cd-lab` da VM.
+- `promover-prod`: leva a PROD o digest aceito em HML, **sem reconstruir**.
+
+Pré-requisitos: variável `DOCKERHUB_USERNAME` e secret `DOCKERHUB_TOKEN` no repositório; runner com label `cd-lab` e acesso ao Docker (sem sudo). No plano gratuito, repositório privado não tem revisores obrigatórios em *environments*: a aprovação humana é o disparo manual de `promover-prod`, e o `deploy.sh` recusa qualquer digest que HML não aceitou.
+
+## 5. Observabilidade
+
+```bash
+docker compose -p techsolutions-monitor -f monitor/compose.monitor.yaml up -d
+```
+
+- Prometheus `http://127.0.0.1:9090/targets`: alvos `prometheus`, `blackbox` e `techsolutions-http` (hml/prod) UP. Consulta: `up{job="prometheus"}`.
+- Grafana `http://127.0.0.1:3000` (usuário `admin`, senha em `secrets/grafana_admin.txt`): fonte `http://prometheus:9090` e painel **TechSolutions - Observabilidade** já provisionados (memória do Prometheus, `probe_success`, `probe_duration_seconds`, `up`).
+- Sonda: o Blackbox exige HTTP 200 **e** o marcador `data-versao`. Alerta `TechSolutionsIndisponivel`: `probe_success == 0` por 1 min → conferir `scripts/status.sh`, logs e voltar ao último digest aceito.
+
+Diagnóstico rápido de um ambiente:
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8090/rota-inexistente
+ID_HML=$(docker ps -q --filter label=com.docker.compose.project=techsolutions-hml)
+docker stats --no-stream $ID_HML; docker logs --since 10m --timestamps $ID_HML
+docker inspect --format '{{.State.Status}} {{.RestartCount}}' $ID_HML
+```
+
+## 6. Dados: persistência, backup e restauração
+
+- Volume nomeado `techsolutions-dev_db_data` em `/var/lib/mysql`: `docker compose -p techsolutions-dev down` + `up` troca o container e mantém os dados. **Nunca** use `down -v`, `volume rm` ou limpeza global.
+- Backup (CLI, equivalente ao export do phpMyAdmin), sem `DROP TABLE`:
+
+```bash
+docker compose -p techsolutions-dev exec -T mysql sh -c \
+  'mysqldump -ualuno -p"$(cat /run/secrets/mysql_password)" --no-tablespaces --skip-add-drop-table empresa pedidos_lab' \
+  > backups/pedidos_lab.sql
+sed 's/`pedidos_lab`/`pedidos_lab_recuperada`/g' backups/pedidos_lab.sql > backups/pedidos_lab_recuperada.sql
+grep -n DROP backups/pedidos_lab_recuperada.sql || echo "sem DROP"
+docker compose -p techsolutions-dev exec -T mysql sh -c 'mysql -ualuno -p"$(cat /run/secrets/mysql_password)" empresa' \
+  < backups/pedidos_lab_recuperada.sql
+```
+
+Cópia do backup também em `~/backups-techsolutions` (700), separada da pasta versionada. Rollback de imagem **não** restaura dados nem desfaz migrações: dados têm backup e restauração próprios.
+
+## 7. Incidentes ensaiados
+
+| Incidente | Sintoma | Comando de diagnóstico | Correção |
+|---|---|---|---|
+| Candidata inválida | HTTP 200 sem marcador | saída do `deploy.sh` (código 1) | rollback automático para 2.0.0 |
+| App de HML parado | `curl` → 000 | `docker ps -a`, `docker inspect`, `docker logs` | `docker start` / `deploy.sh` |
+| Porta 8090 em conflito | `address already in use` | `ss -ltnp` | encerrar o processo intruso e religar |
+| Tag/digest inexistente | `not found` no pull | `docker pull`, saída 4 do `deploy.sh` | publicar a imagem ou usar o digest correto |
+| Compose inválido | `config -q` falha | `docker compose ... config -q` | corrigir o arquivo/variável |
+
+Ao final, preserve volumes e projeto; pare apenas os serviços da equipe (`docker compose -p <projeto> stop`).
