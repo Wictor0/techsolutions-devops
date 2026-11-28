@@ -1,0 +1,62 @@
+# Observabilidade: docker compose -p techsolutions-monitor -f monitor/compose.monitor.yaml up -d
+# Caminhos relativos são resolvidos a partir desta pasta (monitor/).
+services:
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alertas.yml:/etc/prometheus/alertas.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # Senha inicial lida de um secret (nada de senha no Git)
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    secrets:
+      - grafana_admin
+    volumes:
+      - grafana_data:/var/lib/grafana
+      # Fonte de dados e painel versionados (provisionamento) para o ambiente ser recriável
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+  # Sonda HTTP: acessa HML/PROD pela rede compartilhada techsolutions-observabilidade
+  blackbox:
+    image: prom/blackbox-exporter:v0.27.0
+    command:
+      - --config.file=/etc/blackbox_exporter/config.yml
+    volumes:
+      - ./blackbox.yml:/etc/blackbox_exporter/config.yml:ro
+    networks:
+      - default
+      - observabilidade
+    restart: unless-stopped
+
+secrets:
+  grafana_admin:
+    file: ../secrets/grafana_admin.txt
+
+networks:
+  observabilidade:
+    name: techsolutions-observabilidade
+    external: true
+
+volumes:
+  prometheus_data: {}
+  grafana_data: {}

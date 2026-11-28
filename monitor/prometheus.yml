@@ -1,0 +1,37 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alertas.yml
+
+scrape_configs:
+  # O próprio Prometheus (métrica do painel: process_resident_memory_bytes)
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # Saúde do exporter da sonda
+  - job_name: blackbox
+    static_configs:
+      - targets: ["blackbox:9115"]
+
+  # Disponibilidade REAL de HML e PROD: a sonda pede a página e exige HTTP 200 + marcador de versão
+  - job_name: techsolutions-http
+    metrics_path: /probe
+    params:
+      module: [http_techsolutions]
+    static_configs:
+      - targets: ["http://techsolutions-hml/"]
+        labels:
+          ambiente: hml
+      - targets: ["http://techsolutions-prod/"]
+        labels:
+          ambiente: prod
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115
