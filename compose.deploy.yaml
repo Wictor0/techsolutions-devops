@@ -1,0 +1,23 @@
+# HML e PROD: só consomem imagem publicada (sem build). Usado por scripts/deploy.sh:
+#   IMAGEM_REF=repo@sha256:... APP_VERSAO=2.0.0 APP_PORTA=8090 AMBIENTE=hml \
+#   docker compose -p techsolutions-hml -f compose.deploy.yaml up -d --no-build
+services:
+  app:
+    image: ${IMAGEM_REF:?defina IMAGEM_REF como imagem@sha256:digest}
+    ports:
+      - "127.0.0.1:${APP_PORTA:?defina APP_PORTA}:80"
+    labels:
+      techsolutions.ambiente: ${AMBIENTE:?defina AMBIENTE}
+      techsolutions.versao: ${APP_VERSAO:?defina APP_VERSAO}
+    restart: unless-stopped
+    networks:
+      default: {}
+      observabilidade:
+        # Nome estável para a sonda HTTP (Blackbox Exporter) alcançar o ambiente
+        aliases:
+          - techsolutions-${AMBIENTE}
+
+networks:
+  observabilidade:
+    name: techsolutions-observabilidade
+    external: true
