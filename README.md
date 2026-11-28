@@ -151,8 +151,10 @@ Cópia do backup também em `~/backups-techsolutions` (700), separada da pasta v
 |---|---|---|---|
 | Candidata inválida | HTTP 200 sem marcador | saída do `deploy.sh` (código 1) | rollback automático para 2.0.0 |
 | App de HML parado | `curl` → 000 | `docker ps -a`, `docker inspect`, `docker logs` | `docker start` / `deploy.sh` |
-| Porta 8090 em conflito | `address already in use` | `ss -ltnp` | encerrar o processo intruso e religar |
+| Porta 8090 em conflito | `address already in use` | `ss -ltnp` | encerrar o processo intruso e **recriar** o container (`docker compose ... up -d --force-recreate`) |
 | Tag/digest inexistente | `not found` no pull | `docker pull`, saída 4 do `deploy.sh` | publicar a imagem ou usar o digest correto |
 | Compose inválido | `config -q` falha | `docker compose ... config -q` | corrigir o arquivo/variável |
+
+**Lição aprendida (detectada pelo monitoramento):** depois do ensaio da porta em conflito, o `docker start` que falhou deixou o container de HML sem uma das redes. O `curl` na porta do host respondia 200, mas a sonda pela rede `techsolutions-observabilidade` ficou em `probe_success = 0` por horas. Por isso a correção é recriar o container pelo Compose (refaz todas as redes), e não apenas `docker start`; e um alerta só ajuda se alguém o recebe (aqui não há Alertmanager configurado).
 
 Ao final, preserve volumes e projeto; pare apenas os serviços da equipe (`docker compose -p <projeto> stop`).
