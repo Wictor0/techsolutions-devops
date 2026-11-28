@@ -1,0 +1,11 @@
+modules:
+  # Só conta como disponível se responder 200 E servir a página com marcador de versão.
+  # Uma página "200 mas errada" (como a candidata da Etapa K) aparece como probe_success = 0.
+  http_techsolutions:
+    prober: http
+    timeout: 5s
+    http:
+      preferred_ip_protocol: ip4
+      valid_status_codes: [200]
+      fail_if_body_not_matches_regexp:
+        - 'data-versao="[0-9]+\.[0-9]+\.[0-9]+"'

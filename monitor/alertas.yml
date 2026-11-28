@@ -1,0 +1,22 @@
+groups:
+  - name: techsolutions
+    rules:
+      # Métrica: probe_success | Limiar: == 0 | Duração: 1 min | Ação: ver anotação "acao"
+      - alert: TechSolutionsIndisponivel
+        expr: probe_success{job="techsolutions-http"} == 0
+        for: 1m
+        labels:
+          severidade: critica
+        annotations:
+          resumo: "{{ $labels.ambiente }} sem resposta válida (HTTP 200 + marcador) há mais de 1 minuto"
+          acao: "Conferir bash scripts/status.sh, docker compose ps/logs do ambiente; se começou após um deploy, voltar ao último digest aceito com scripts/deploy.sh"
+
+      # Métrica: probe_duration_seconds | Limiar: > 1 s | Duração: 5 min | Ação: investigar recursos
+      - alert: TechSolutionsLenta
+        expr: probe_duration_seconds{job="techsolutions-http"} > 1
+        for: 5m
+        labels:
+          severidade: aviso
+        annotations:
+          resumo: "{{ $labels.ambiente }} demorando mais de 1 s para responder"
+          acao: "Ver docker stats e logs do container; checar CPU/memória da VM"

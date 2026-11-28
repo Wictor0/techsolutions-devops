@@ -34,6 +34,7 @@ jobs:
           IMAGEM_REF=exemplo/techsolutions@sha256:0000000000000000000000000000000000000000000000000000000000000000 \
           APP_PORTA=8090 APP_VERSAO=0.0.0 AMBIENTE=hml \
             docker compose -p techsolutions-hml -f compose.deploy.yaml config -q
+          docker compose -p techsolutions-monitor -f monitor/compose.monitor.yaml config -q
 
       - name: Build da imagem
         run: |
