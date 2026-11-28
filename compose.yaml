@@ -1,4 +1,5 @@
 # Ambiente DEV: docker compose -p techsolutions-dev up -d --build
+# Antes da primeira execução: cp .env.example .env && bash scripts/criar_segredos.sh
 services:
   # Aplicação web construída a partir do Dockerfile do projeto
   app:
@@ -15,11 +16,17 @@ services:
   mysql:
     image: mysql:8.4
     environment:
+      # Variáveis não secretas (vêm do .env)
       MYSQL_DATABASE: ${MYSQL_DATABASE:-empresa}
       MYSQL_USER: ${MYSQL_USER:-aluno}
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?defina MYSQL_ROOT_PASSWORD no .env}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?defina MYSQL_PASSWORD no .env}
+      # Senhas: a imagem lê o conteúdo dos arquivos montados em /run/secrets
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
+      MYSQL_PASSWORD_FILE: /run/secrets/mysql_password
+    secrets:
+      - mysql_root_password
+      - mysql_password
     volumes:
+      # Volume nomeado: os dados sobrevivem a down/up e à recriação do container
       - db_data:/var/lib/mysql
     networks:
       - dados
@@ -44,6 +51,12 @@ services:
       mysql:
         condition: service_healthy
     restart: unless-stopped
+
+secrets:
+  mysql_root_password:
+    file: ./secrets/mysql_root.txt
+  mysql_password:
+    file: ./secrets/mysql_password.txt
 
 networks:
   dados: {}
